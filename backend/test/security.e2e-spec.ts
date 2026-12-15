@@ -1,7 +1,10 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { INestApplication, ValidationPipe, VersioningType } from "@nestjs/common";
+import { ClassSerializerInterceptor, INestApplication, ValidationPipe, VersioningType } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { ConfigService } from "@nestjs/config";
 import * as request from "supertest";
 import { AppModule } from "../src/app.module";
+import { CommandSignerService } from "../src/common/crypto/command-signer.service";
 
 /**
  * تست‌های End-to-End برای سه قانون غیرقابل‌مذاکره (BLOCKER) مستندشده در فاز ۱۰:
@@ -25,6 +28,7 @@ describe("Security invariants (e2e)", () => {
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
     );
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
     await app.init();
   });
 
@@ -278,6 +282,112 @@ describe("Security invariants (e2e)", () => {
           .expect(201);
 
         expect(res.body.status).toBe("queued");
+      },
+    );
+  });
+
+  describe("کلید امضای Ed25519 اختصاصی به‌ازای هر دستگاه (نه سراسری)", () => {
+    // ConfigService ساختگی فقط برای ساخت یک نمونه قابل‌استفاده از CommandSignerService در تست —
+    // چون verify با publicKeyHexOverride کار می‌کند، مقدار کلید سراسری پیکربندی‌شده اینجا بی‌اهمیت است.
+    const signerForVerification = new CommandSignerService({
+      get: () => "01".repeat(32),
+    } as unknown as ConfigService);
+
+    it("هر دستگاه بعد از Enrollment یک کلید عمومی امضای مستقل و متفاوت دریافت می‌کند", async () => {
+      const family = await registerFamily("KEY1");
+      const child = await createChild(family.accessToken);
+      const deviceA = await enrollDevice(family.accessToken, child);
+      const deviceB = await enrollDevice(family.accessToken, child);
+
+      const selfA = await request(app.getHttpServer())
+        .get("/api/v1/devices/me")
+        .set("Authorization", `Bearer ${deviceA.deviceToken}`)
+        .expect(200);
+      const selfB = await request(app.getHttpServer())
+        .get("/api/v1/devices/me")
+        .set("Authorization", `Bearer ${deviceB.deviceToken}`)
+        .expect(200);
+
+      expect(selfA.body.commandSigningPublicKeyHex).toMatch(/^[0-9a-f]{64}$/);
+      expect(selfB.body.commandSigningPublicKeyHex).toMatch(/^[0-9a-f]{64}$/);
+      expect(selfA.body.commandSigningPublicKeyHex).not.toBe(selfB.body.commandSigningPublicKeyHex);
+    });
+
+    it("کلید خصوصی رمزنگاری‌شده هرگز در پاسخ API (نه enroll، نه GET /devices/me) سریالایز نمی‌شود", async () => {
+      const family = await registerFamily("KEY2");
+      const child = await createChild(family.accessToken);
+
+      const enrollRes = await request(app.getHttpServer())
+        .post("/api/v1/devices/enroll")
+        .set("Authorization", `Bearer ${family.accessToken}`)
+        .send({ childId: child })
+        .expect(201);
+      expect(enrollRes.body.device.commandSigningPrivateKeyEncrypted).toBeUndefined();
+
+      const selfRes = await request(app.getHttpServer())
+        .get("/api/v1/devices/me")
+        .set("Authorization", `Bearer ${enrollRes.body.deviceToken}`)
+        .expect(200);
+      expect(selfRes.body.commandSigningPrivateKeyEncrypted).toBeUndefined();
+    });
+
+    it("والد نمی‌تواند GET /devices/me را صدا بزند؛ فقط خود دستگاه مجاز است", async () => {
+      const family = await registerFamily("KEY3");
+      const child = await createChild(family.accessToken);
+      await enrollDevice(family.accessToken, child);
+
+      const res = await request(app.getHttpServer())
+        .get("/api/v1/devices/me")
+        .set("Authorization", `Bearer ${family.accessToken}`);
+      expect(res.status).toBe(403);
+    });
+
+    it(
+      "دستور صادرشده واقعاً با کلید اختصاصی همان دستگاه امضا شده — با کلید عمومی خود دستگاه تایید " +
+        "می‌شود، اما با کلید عمومی یک دستگاه دیگر تایید نمی‌شود (اثبات واقعی استقلال کلیدها، نه فقط " +
+        "ستون‌های متفاوت در دیتابیس)",
+      async () => {
+        const family = await registerFamily("KEY4");
+        const child = await createChild(family.accessToken);
+        const deviceA = await enrollDevice(family.accessToken, child);
+        const deviceB = await enrollDevice(family.accessToken, child);
+
+        const selfA = await request(app.getHttpServer())
+          .get("/api/v1/devices/me")
+          .set("Authorization", `Bearer ${deviceA.deviceToken}`)
+          .expect(200);
+        const selfB = await request(app.getHttpServer())
+          .get("/api/v1/devices/me")
+          .set("Authorization", `Bearer ${deviceB.deviceToken}`)
+          .expect(200);
+
+        const commandRes = await request(app.getHttpServer())
+          .post(`/api/v1/devices/${deviceA.deviceId}/commands`)
+          .set("Authorization", `Bearer ${family.accessToken}`)
+          .send({ type: "lock_device" })
+          .expect(201);
+
+        const signaturePayload = {
+          deviceId: deviceA.deviceId,
+          type: commandRes.body.type,
+          payload: commandRes.body.payload,
+          idempotencyKey: commandRes.body.idempotencyKey,
+        };
+
+        expect(
+          signerForVerification.verify(
+            signaturePayload,
+            commandRes.body.signature,
+            selfA.body.commandSigningPublicKeyHex,
+          ),
+        ).toBe(true);
+        expect(
+          signerForVerification.verify(
+            signaturePayload,
+            commandRes.body.signature,
+            selfB.body.commandSigningPublicKeyHex,
+          ),
+        ).toBe(false);
       },
     );
   });

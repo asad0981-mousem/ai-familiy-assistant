@@ -28,6 +28,7 @@ import { UpdateManagementModeDto } from "./dto/update-management-mode.dto";
 import { UpdateFcmTokenDto } from "./dto/update-fcm-token.dto";
 import { JwtPayload } from "../auth/strategies/jwt.strategy";
 import { CommandSignerService } from "../../common/crypto/command-signer.service";
+import { FieldEncryptionService } from "../../common/crypto/field-encryption.service";
 import { PushNotificationService } from "../../common/push/push-notification.service";
 
 const COMMAND_EXPIRY_MS = 24 * 60 * 60 * 1000; // ۲۴ ساعت — طبق فصل ۹ Offline Architecture
@@ -41,6 +42,7 @@ export class DevicesService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly signer: CommandSignerService,
+    private readonly fieldEncryption: FieldEncryptionService,
     private readonly push: PushNotificationService,
   ) {}
 
@@ -49,6 +51,10 @@ export class DevicesService {
     if (requester.role !== "parent") {
       throw new ForbiddenException("فقط والد می‌تواند دستگاه ثبت کند");
     }
+
+    // کلید امضای Ed25519 اختصاصی همین دستگاه (نه کلید سراسری) — طبق آیتم باز قبلی: اگر کلید یک
+    // دستگاه خاص لو برود یا نیاز به چرخش داشته باشد، فقط همان دستگاه باید چرخش کند، نه کل ناوگان.
+    const { publicKeyHex, privateKeyHex } = this.signer.generateKeyPair();
 
     const device = this.devices.create({
       familyId: requester.familyId,
@@ -59,6 +65,8 @@ export class DevicesService {
       osVersion: dto.osVersion,
       agentVersion: dto.agentVersion,
       devicePublicKey: dto.devicePublicKey,
+      commandSigningPublicKeyHex: publicKeyHex,
+      commandSigningPrivateKeyEncrypted: this.fieldEncryption.encrypt(privateKeyHex),
     });
     await this.devices.save(device);
 
@@ -75,6 +83,23 @@ export class DevicesService {
     await this.devices.save(device);
 
     return { device, deviceToken };
+  }
+
+  /**
+   * Device Agent بعد از Enrollment (و/یا در هر چرخه CommandPollWorker) این مسیر را صدا می‌زند تا
+   * کلید عمومی امضای اختصاصی خودش را بخواند/به‌روزرسانی کند — نه فقط یک‌بار در زمان Build مثل
+   * معماری سراسری قبلی. این یعنی اگر ادمین کلید یک دستگاه مشکوک را چرخاند، همان دستگاه در
+   * چرخه Poll بعدی‌اش (حداکثر ۱۵ دقیقه) کلید جدید را دریافت می‌کند، بدون نیاز به Build/نصب مجدد.
+   */
+  async getSelf(deviceToken: JwtPayload): Promise<Device> {
+    if (deviceToken.role !== "device") {
+      throw new ForbiddenException("فقط Device Agent مجاز است");
+    }
+    const device = await this.devices.findOne({ where: { id: deviceToken.sub } });
+    if (!device) {
+      throw new NotFoundException("دستگاه یافت نشد");
+    }
+    return device;
   }
 
   async listForFamily(requester: JwtPayload): Promise<Device[]> {
@@ -112,6 +137,7 @@ export class DevicesService {
       dto.type,
       dto.payload || {},
       device.fcmToken,
+      device.commandSigningPrivateKeyEncrypted,
     );
   }
 
@@ -142,6 +168,7 @@ export class DevicesService {
           type,
           payload,
           device.fcmToken,
+          device.commandSigningPrivateKeyEncrypted,
         ),
       );
     }
@@ -152,6 +179,12 @@ export class DevicesService {
    * notifyFcmToken اختیاری است و فقط برای بهینه‌سازی تاخیر Push استفاده می‌شود — شکست یا نبود آن
    * هرگز مانع ایجاد/صف‌شدن خود دستور نمی‌شود (push.notifyWakeUp هرگز reject نمی‌کند، جزئیات در
    * PushNotificationService).
+   *
+   * commandSigningPrivateKeyEncrypted کلید امضای **اختصاصی همین دستگاه** است (رمزنگاری‌شده با
+   * FieldEncryptionService، همان ستونی که در enroll() تولید شد). اگر به هر دلیل (مثلاً دستگاهی
+   * که پیش از این Migration ثبت‌نام کرده و هنوز کلید اختصاصی ندارد) این مقدار خالی باشد، به‌صورت
+   * صادقانه به کلید سراسری پیکربندی‌شده در CommandSignerService سقوط می‌کند (fail-open روی
+   * امضا، نه روی اجرای دستور — دستور همچنان فقط با تایید موفق روی خود دستگاه اجرا می‌شود).
    */
   private async enqueueSignedCommand(
     familyId: string,
@@ -160,9 +193,13 @@ export class DevicesService {
     type: CommandType,
     payload: Record<string, unknown>,
     notifyFcmToken?: string | null,
+    commandSigningPrivateKeyEncrypted?: string | null,
   ): Promise<DeviceCommand> {
     const idempotencyKey = randomUUID();
     const signaturePayload = { deviceId, type, payload, idempotencyKey };
+    const privateKeyHex = commandSigningPrivateKeyEncrypted
+      ? this.fieldEncryption.decrypt(commandSigningPrivateKeyEncrypted)
+      : undefined;
 
     const command = this.commands.create({
       familyId,
@@ -172,7 +209,7 @@ export class DevicesService {
       payload,
       status: CommandStatus.QUEUED,
       idempotencyKey,
-      signature: this.signer.sign(signaturePayload),
+      signature: this.signer.sign(signaturePayload, privateKeyHex),
       queuedAt: new Date(),
       expiresAt: new Date(Date.now() + COMMAND_EXPIRY_MS),
     });

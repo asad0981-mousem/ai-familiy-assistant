@@ -1,5 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { INestApplication, ValidationPipe, VersioningType } from "@nestjs/common";
+import { ClassSerializerInterceptor, INestApplication, ValidationPipe, VersioningType } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import * as request from "supertest";
 import { AppModule } from "../src/app.module";
 
@@ -22,6 +23,7 @@ describe("Policy Engine (e2e)", () => {
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
     );
+    app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
     await app.init();
   });
 

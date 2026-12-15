@@ -1,6 +1,6 @@
 import "reflect-metadata";
-import { NestFactory } from "@nestjs/core";
-import { ValidationPipe, VersioningType } from "@nestjs/common";
+import { NestFactory, Reflector } from "@nestjs/core";
+import { ClassSerializerInterceptor, ValidationPipe, VersioningType } from "@nestjs/common";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
@@ -31,6 +31,14 @@ async function bootstrap(): Promise<void> {
   );
 
   app.useGlobalFilters(new HttpExceptionFilter());
+
+  // تا پیش از این، @Exclude() روی Entity‌ها (مثل User.passwordHash/pinHash و حالا
+  // Device.commandSigningPrivateKeyEncrypted) بدون این Interceptor عملاً هیچ اثری نداشت — چون
+  // class-transformer فقط وقتی @Exclude را اعمال می‌کند که از طریق ClassSerializerInterceptor
+  // فراخوانی شود؛ بدون آن، این فیلدهای محرمانه مستقیماً در پاسخ JSON سریالایز می‌شدند. این یک رفع
+  // باگ واقعی است، نه فقط آماده‌سازی برای فیلد جدید.
+  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
+
   app.enableShutdownHooks();
 
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;

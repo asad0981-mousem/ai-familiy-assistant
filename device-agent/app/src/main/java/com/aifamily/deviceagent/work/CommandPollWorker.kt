@@ -42,17 +42,28 @@ class CommandPollWorker(context: Context, params: WorkerParameters) : CoroutineW
         val executor = CommandExecutor(applicationContext, api)
 
         reportManagementModeIfChanged(secureStore, api)
+        refreshCommandSigningPublicKey(secureStore, api)
 
         return@withContext try {
             val commands = api.fetchPendingCommands()
             for (command in commands) {
-                processCommand(command, api, executor)
+                processCommand(command, api, executor, secureStore)
             }
             Result.success()
         } catch (e: Exception) {
             // خطای شبکه موقت — WorkManager طبق Backoff Policy دوباره تلاش می‌کند، نه شکست قطعی.
             Result.retry()
         }
+    }
+
+    /**
+     * کلید عمومی امضای اختصاصی همین دستگاه را از GET /devices/me تازه می‌کند — جایگزین معماری
+     * قبلی (کلید عمومی سراسری ثابت در Build-Time). شکست موقت این فراخوانی (قطعی شبکه) عمداً
+     * کل doWork را متوقف نمی‌کند؛ آخرین کلید شناخته‌شده در SecureStore تا موفقیت بعدی باقی می‌ماند.
+     */
+    private fun refreshCommandSigningPublicKey(secureStore: SecureStore, api: DeviceApiClient) {
+        runCatching { api.fetchSelf() }
+            .onSuccess { publicKeyHex -> if (publicKeyHex != null) secureStore.commandSigningPublicKeyHex = publicKeyHex }
     }
 
     /**
@@ -74,9 +85,18 @@ class CommandPollWorker(context: Context, params: WorkerParameters) : CoroutineW
             .onSuccess { secureStore.lastReportedManagementMode = actualMode }
     }
 
-    private fun processCommand(command: DeviceCommand, api: DeviceApiClient, executor: CommandExecutor) {
+    private fun processCommand(
+        command: DeviceCommand,
+        api: DeviceApiClient,
+        executor: CommandExecutor,
+        secureStore: SecureStore,
+    ) {
+        // کلید عمومی اختصاصی همین دستگاه (از GET /devices/me، تازه‌شده در همین چرخه Poll) در
+        // اولویت است؛ Fallback به کلید سراسری Build-Time فقط برای همان چند دقیقه اول قبل از
+        // اولین fetchSelf موفق (مثلاً بلافاصله بعد از Enrollment، پیش از رسیدن اولین Poll).
+        val publicKeyHex = secureStore.commandSigningPublicKeyHex ?: BuildConfig.COMMAND_SIGNING_PUBLIC_KEY_HEX
         val signatureValid = CommandSigner.verify(
-            BuildConfig.COMMAND_SIGNING_PUBLIC_KEY_HEX,
+            publicKeyHex,
             command.signingPayload(),
             command.signature,
         )

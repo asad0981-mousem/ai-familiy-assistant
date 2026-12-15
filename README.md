@@ -26,13 +26,13 @@ Lint، کامپایل TypeScript، `CREATE EXTENSION vector` روی PostgreSQL �
 | بک‌اند — Auth (ثبت‌نام/ورود والد، JWT) | ✅ Migration + تست E2E واقعی تایید شد |
 | بک‌اند — Family/User Core | ✅ Migration + تست E2E واقعی تایید شد |
 | بک‌اند — AI Tutor (Provider Abstraction + Fallback + Memory ۴‌سطحی + Safety جدا) | ✅ Migration + تست E2E واقعی تایید شد (جداسازی Safety Agent، Fallback واقعی openai→anthropic، Tenant Isolation مکالمه، نشت‌نکردن حافظه بین خانواده‌ها) |
-| بک‌اند — Device/Command Matrix (۱۲ نوع دستور، Outbox، امضای Ed25519) | ✅ Migration + تست E2E (Idempotency، گیت Device Owner روی BLOCK_APP/UNBLOCK_APP/SLEEP_MODE/SET_SCREEN_TIME_LIMIT با self-reporting واقعی managementMode، FCM Push با Graceful Degradation — پروژه واقعی Firebase وصل شده، فقط Secret بک‌اند در محیط Deploy کاربر باقی‌مانده) واقعی تایید شد |
+| بک‌اند — Device/Command Matrix (۱۲ نوع دستور، Outbox، امضای Ed25519 اختصاصی به‌ازای هر دستگاه) | ✅ Migration + تست E2E (Idempotency، گیت Device Owner روی BLOCK_APP/UNBLOCK_APP/SLEEP_MODE/SET_SCREEN_TIME_LIMIT با self-reporting واقعی managementMode، FCM Push با Graceful Degradation — پروژه واقعی Firebase وصل شده، فقط Secret بک‌اند در محیط Deploy کاربر باقی‌مانده، کلید امضای Ed25519 اختصاصی هر دستگاه با قابلیت چرخش مستقل) واقعی تایید شد |
 | بک‌اند — Location (Consent Gate + AES-256-GCM) | ✅ Migration + تست E2E (رد/تایید/لغو Consent، مقدار رمزگشایی‌شده صحیح) واقعی تایید شد |
 | بک‌اند — Policy Engine (Optimistic Locking، SYNC_POLICY خودکار) | ✅ Migration + تست E2E (ادغام جزئی Rules، ۴۰۹ روی نسخه نادرست، ابلاغ خودکار لغو Consent) واقعی تایید شد |
 | بک‌اند — Child Login (PIN) | ✅ Migration (`pin_hash`) + تست E2E (تنظیم PIN توسط والد، ورود موفق/ناموفق، IDOR، PIN نامعتبر، اعتبار توکن کودک صادرشده) واقعی تایید شد |
 | بک‌اند — Refresh Token (`POST /auth/refresh`) | ✅ تست E2E (تمدید والد/کودک، رد توکن نامعتبر/منقضی/با Secret اشتباه، رد توکن دستگاه) واقعی تایید شد |
 | تست خودکار Unit/E2E | ✅ ۳۰+ تست سبز در CI (رمزنگاری، امضا، IDOR، Consent Gate، Policy، AI Tutor، Child Login، Refresh Token) |
-| Device Agent (اندروید) | 🟡 MVP شروع شد — Outbox Pull Pattern + تایید محلی امضای Ed25519 (غیرمتقارن واقعی، نه HMAC) + Enrollment با اسکن QR (CameraX+ML Kit) یا دستی + قفل/پاک‌سازی واقعی با Device Admin عادی + مسدودسازی اپ/حالت خواب/محدودیت زمان صفحه با Device Owner واقعی (فعال‌سازی فقط از طریق ADB، نه QR/Factory-Reset Provisioning) + FCM Push به پروژه واقعی Firebase کاربر وصل شد (`google-services.json` واقعی؛ فقط Secret بک‌اند در محیط Deploy کاربر باقی‌مانده) + CI (`./gradlew test`+`assembleDebug`) واقعی تایید می‌شود؛ رفتار واقعی Device Owner/FCM روی دستگاه فیزیکی در CI تایید نشده (جزئیات در `device-agent/README.md`) |
+| Device Agent (اندروید) | 🟡 MVP شروع شد — Outbox Pull Pattern + تایید محلی امضای Ed25519 اختصاصی به‌ازای هر دستگاه (از GET /devices/me، تازه‌شده در هر چرخه Poll — نه کلید سراسری Build-Time) + Enrollment با اسکن QR (CameraX+ML Kit) یا دستی + قفل/پاک‌سازی واقعی با Device Admin عادی + مسدودسازی اپ/حالت خواب/محدودیت زمان صفحه با Device Owner واقعی (فعال‌سازی فقط از طریق ADB، نه QR/Factory-Reset Provisioning) + FCM Push به پروژه واقعی Firebase کاربر وصل شد (`google-services.json` واقعی؛ فقط Secret بک‌اند در محیط Deploy کاربر باقی‌مانده) + CI (`./gradlew test`+`assembleDebug`) واقعی تایید می‌شود؛ رفتار واقعی Device Owner/FCM روی دستگاه فیزیکی در CI تایید نشده (جزئیات در `device-agent/README.md`) |
 | اپ والد (Flutter) | 🟡 MVP شروع شد — Auth (با تمدید خودکار accessToken)، فرزندان، دستگاه‌ها/دستور (با QR اتصال دستگاه)، Policy (Optimistic Locking واقعی)، Consent/موقعیت مکانی، تنظیم PIN + نمایش QR ورود کودک + مهاجرت‌شده به `package:material_ui/material_ui.dart`؛ `flutter analyze`+`flutter test`+`flutter build apk --debug` واقعی در CI تایید می‌شود (بدون iOS — نیازمند Runner مک؛ جزئیات در `mobile-parent/README.md`) |
 | اپ کودک (Flutter) | 🟡 MVP شروع شد — ورود با کد ورود (childId)+PIN واقعی (با تمدید خودکار accessToken + اسکن QR به‌جای تایپ دستی)، گفتگوی چت با AI Tutor، به‌خاطرسپردن کد ورود در دستگاه + مهاجرت‌شده به `package:material_ui/material_ui.dart`؛ `flutter analyze`+`flutter test`+`flutter build apk --debug` واقعی در CI تایید می‌شود (جزئیات در `mobile-child/README.md`) |
 
@@ -54,6 +54,24 @@ Agent (با کتابخانه Pure Java `net.i2p.crypto:eddsa`، چون پشتی�
 API 33 به بعد است) فقط کلید عمومی غیرمحرمانه را دارد — Decompile کردن APK دیگر کلید جعل دستور
 نمی‌دهد. یک تست مقدار طلایی مشترک (`command-signer.service.spec.ts` ⇄ `CommandSignerTest.kt`)
 سازگاری کامل دو پیاده‌سازی را تایید می‌کند. جزئیات کامل در `device-agent/README.md`.
+
+### آیتم باز شناخته‌شده (پیشین) — کلید Ed25519 سراسری، نه به‌ازای هر دستگاه: حل شد
+
+نسخه قبلی این بخش می‌گفت همه دستگاه‌ها از یک جفت کلید Ed25519 سراسری استفاده می‌کنند (کلید عمومی‌اش
+در Build-Time به همه نسخه‌های Device Agent داده می‌شد) — یعنی چرخش کلید نیازمند Build/توزیع مجدد
+APK به کل ناوگان بود. اکنون `CommandSignerService.generateKeyPair()` در زمان Enrollment هر دستگاه
+یک جفت کلید Ed25519 کاملاً مستقل تولید می‌کند؛ کلید خصوصی با AES-256-GCM (`FieldEncryptionService`،
+همان سرویس رمزنگاری Location) در ستون `command_signing_private_key_encrypted` رمزنگاری‌شده
+ذخیره می‌شود و هرگز به دستگاه داده نمی‌شود. Device Agent کلید عمومی اختصاصی خودش را از
+`GET /devices/me` می‌خواند و در هر چرخه `CommandPollWorker` (هر ۱۵ دقیقه) دوباره تازه می‌کند —
+یعنی چرخش کلید یک دستگاه مشخص (مثلاً مشکوک به افشا) بدون نیاز به Build/نصب مجدد روی کل ناوگان ممکن
+است. تست E2E واقعی تایید می‌کند که امضای صادرشده برای یک دستگاه با کلید عمومی همان دستگاه تایید
+می‌شود اما با کلید عمومی دستگاه دیگر تایید نمی‌شود (استقلال واقعی کلیدها، نه فقط ستون‌های متفاوت).
+
+در همین تغییر، یک باگ امنیتی واقعی و قبلاً نامرئی هم رفع شد: `ClassSerializerInterceptor` تا پیش
+از این در هیچ‌جای بک‌اند ثبت نشده بود — یعنی `@Exclude()` روی `User.passwordHash`/`pinHash` (و
+حالا `Device.commandSigningPrivateKeyEncrypted`) عملاً هیچ اثری نداشت، چون class-transformer فقط
+از طریق این Interceptor فعال می‌شود. اکنون در `main.ts` (و در `beforeAll` هر فایل تست E2E) ثبت شده.
 
 ### آیتم باز شناخته‌شده (پیشین) — Enrollment واقعی Device Agent (QR): حل شد
 

@@ -7,6 +7,7 @@ import { DeviceCommand } from "./entities/device-command.entity";
 import { DevicesService } from "./devices.service";
 import { DevicesController } from "./devices.controller";
 import { CommandSignerService } from "../../common/crypto/command-signer.service";
+import { FieldEncryptionService } from "../../common/crypto/field-encryption.service";
 import { PushNotificationService } from "../../common/push/push-notification.service";
 
 @Module({
@@ -20,7 +21,7 @@ import { PushNotificationService } from "../../common/push/push-notification.ser
       }),
     }),
   ],
-  providers: [DevicesService, CommandSignerService, PushNotificationService],
+  providers: [DevicesService, CommandSignerService, FieldEncryptionService, PushNotificationService],
   controllers: [DevicesController],
   exports: [DevicesService],
 })

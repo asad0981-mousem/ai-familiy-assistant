@@ -79,6 +79,18 @@ class DeviceApiClient(private val baseUrl: String, private val deviceToken: Stri
         execute(request)
     }
 
+    /**
+     * GET /devices/me — خواندن اطلاعات خود دستگاه، مهم‌ترین: کلید عمومی امضای Ed25519 اختصاصی
+     * همین دستگاه (commandSigningPublicKeyHex). بر خلاف معماری قبلی (کلید عمومی سراسری در
+     * Build-Time)، این مقدار می‌تواند روی سرور چرخانده شود و این متد در هر چرخه Poll دوباره
+     * صدا زده می‌شود — یعنی چرخش کلید یک دستگاه مشکوک حداکثر با یک تاخیر ۱۵ دقیقه‌ای اعمال می‌شود.
+     */
+    fun fetchSelf(): String? {
+        val request = authorizedRequest("devices/me").get().build()
+        val json = JSONObject(execute(request))
+        return if (json.isNull("commandSigningPublicKeyHex")) null else json.getString("commandSigningPublicKeyHex")
+    }
+
     /** GET /policies/current — دریافت آخرین Policy برای اعمال محلی بعد از SYNC_POLICY. */
     fun fetchCurrentPolicy(): JSONObject {
         val request = authorizedRequest("policies/current").get().build()

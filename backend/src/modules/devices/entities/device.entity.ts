@@ -1,4 +1,5 @@
 import { Column, Entity, Index, JoinColumn, ManyToOne } from "typeorm";
+import { Exclude } from "class-transformer";
 import { BaseEntity } from "../../../common/entities/base.entity";
 import { Family } from "../../family/entities/family.entity";
 import { User } from "../../users/entities/user.entity";
@@ -66,11 +67,11 @@ export class Device extends BaseEntity {
   agentVersion?: string | null;
 
   /**
-   * ستون رزروشده برای آینده — اگر روزی هر دستگاه کلید Ed25519 اختصاصی خودش را تولید کند (مثلاً
-   * برای امضای گزارش‌های Device→Server، نه دستورات Server→Device). توضیح صادقانه: این ستون توسط
-   * CommandSignerService فعلی استفاده نمی‌شود — آن کلاس از یک جفت کلید Ed25519 سراسری (نه
-   * به‌ازای هر دستگاه) برای امضای دستورات استفاده می‌کند که کلید عمومی‌اش در Build-Time به همه
-   * نسخه‌های Device Agent داده می‌شود، نه از این ستون خوانده می‌شود.
+   * ستون رزروشده برای آینده — جهت متفاوت از command_signing_public_key_hex زیر: اگر روزی خود
+   * دستگاه کلید Ed25519 مستقلی برای امضای گزارش‌های Device→Server تولید کند (نه دستورات
+   * Server→Device، که جهتی است که command_signing_public_key_hex/_private_key_encrypted پوشش
+   * می‌دهند). توضیح صادقانه: این ستون فعلاً توسط هیچ سرویسی خوانده/نوشته نمی‌شود — فقط از dto
+   * هنگام enroll پر می‌شود، بدون مصرف واقعی در جایی دیگر.
    */
   @Column({ name: "device_public_key", type: "text", nullable: true })
   devicePublicKey?: string | null;
@@ -90,4 +91,25 @@ export class Device extends BaseEntity {
    */
   @Column({ name: "fcm_token", type: "varchar", length: 255, nullable: true })
   fcmToken?: string | null;
+
+  /**
+   * کلید عمومی Ed25519 **اختصاصی همین دستگاه** (نه سراسری) — در زمان Enrollment توسط
+   * CommandSignerService.generateKeyPair() تولید می‌شود. غیرمحرمانه؛ Device Agent آن را از
+   * GET /devices/me می‌خواند و برای تایید محلی امضای دستورات استفاده می‌کند (جایگزین کلید عمومی
+   * سراسری قبلی که در Build-Time باخته می‌شد). چرخش کلید یک دستگاه مشکوک/لو‌رفته، بدون نیاز به
+   * Build/توزیع مجدد APK برای بقیه دستگاه‌ها، همینجا ممکن است.
+   */
+  @Column({ name: "command_signing_public_key_hex", type: "varchar", length: 64, nullable: true })
+  commandSigningPublicKeyHex?: string | null;
+
+  /**
+   * کلید خصوصی Ed25519 اختصاصی همین دستگاه — محرمانه، با AES-256-GCM (FieldEncryptionService)
+   * رمزنگاری‌شده در همین ستون ذخیره می‌شود و هرگز به Device Agent داده نمی‌شود؛ فقط
+   * DevicesService برای امضای دستورات همین دستگاه آن را رمزگشایی می‌کند. @Exclude تضمین می‌کند
+   * حتی اگر یک‌جا به‌اشتباه کل Entity را در پاسخ API برگردانیم، این فیلد (رمزنگاری‌شده) هرگز
+   * سریالایز نشود.
+   */
+  @Exclude()
+  @Column({ name: "command_signing_private_key_encrypted", type: "text", nullable: true })
+  commandSigningPrivateKeyEncrypted?: string | null;
 }

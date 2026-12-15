@@ -28,6 +28,18 @@ export class DevicesController {
     return this.devicesService.listForFamily(user);
   }
 
+  /**
+   * فقط خود Device Agent این مسیر را صدا می‌زند — برای خواندن کلید عمومی امضای Ed25519 اختصاصی
+   * خودش (commandSigningPublicKeyHex). بر خلاف معماری قبلی (کلید عمومی سراسری در Build-Time)،
+   * این مقدار می‌تواند توسط ادمین چرخانده شود و دستگاه در Poll بعدی‌اش (حداکثر ۱۵ دقیقه) آن را
+   * از همین مسیر دریافت می‌کند.
+   */
+  @Get("me")
+  @Roles("device")
+  getSelf(@CurrentUser() user: JwtPayload) {
+    return this.devicesService.getSelf(user);
+  }
+
   @Post(":deviceId/commands")
   @Roles("parent")
   createCommand(

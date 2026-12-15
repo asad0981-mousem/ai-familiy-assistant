@@ -56,6 +56,16 @@ class SecureStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_LAST_REPORTED_FCM_TOKEN, value).apply()
 
     /**
+     * کلید عمومی Ed25519 **اختصاصی همین دستگاه** — از GET /devices/me خوانده می‌شود (جایگزین کلید
+     * عمومی سراسری قبلی که در Build-Time باخته می‌شد). CommandPollWorker این مقدار را در ابتدای
+     * هر چرخه Poll تازه می‌کند؛ یعنی اگر ادمین کلید این دستگاه را چرخاند، همین‌جا به‌روزرسانی
+     * می‌شود — بدون نیاز به Build/نصب مجدد APK.
+     */
+    var commandSigningPublicKeyHex: String?
+        get() = prefs.getString(KEY_COMMAND_SIGNING_PUBLIC_KEY_HEX, null)
+        set(value) = prefs.edit().putString(KEY_COMMAND_SIGNING_PUBLIC_KEY_HEX, value).apply()
+
+    /**
      * محدودیت روزانه زمان صفحه (دقیقه) — توسط SET_SCREEN_TIME_LIMIT تنظیم و توسط
      * ScreenTimeEnforcementWorker خوانده می‌شود. null یعنی هیچ محدودیتی تنظیم نشده.
      */
@@ -77,6 +87,7 @@ class SecureStore(context: Context) {
         private const val KEY_API_BASE_URL = "api_base_url"
         private const val KEY_LAST_REPORTED_MANAGEMENT_MODE = "last_reported_management_mode"
         private const val KEY_LAST_REPORTED_FCM_TOKEN = "last_reported_fcm_token"
+        private const val KEY_COMMAND_SIGNING_PUBLIC_KEY_HEX = "command_signing_public_key_hex"
         private const val KEY_SCREEN_TIME_LIMIT_MINUTES = "screen_time_limit_minutes"
         private const val KEY_SCREEN_TIME_LIMIT_APPLIED_DATE = "screen_time_limit_applied_date"
     }

@@ -77,6 +77,33 @@ describe("CommandSignerService", () => {
     expect(signer.publicKeyHex).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("generateKeyPair یک جفت کلید تازه و معتبر Ed25519 تولید می‌کند", () => {
+    const pair = signer.generateKeyPair();
+    expect(pair.publicKeyHex).toMatch(/^[0-9a-f]{64}$/);
+    expect(pair.privateKeyHex).toMatch(/^[0-9a-f]{64}$/);
+
+    const payload = { deviceId: "d1", type: "lock_device" };
+    const signature = signer.sign(payload, pair.privateKeyHex);
+    // امضا با کلید اختصاصی تولیدشده باید فقط با همان کلید عمومی تایید شود، نه کلید سراسری پیکربندی‌شده.
+    expect(signer.verify(payload, signature, pair.publicKeyHex)).toBe(true);
+    expect(signer.verify(payload, signature)).toBe(false);
+  });
+
+  it("دو جفت کلید تولیدشده متوالی کاملاً از هم مستقل‌اند (نه یک کلید سراسری تکرارشده)", () => {
+    const first = signer.generateKeyPair();
+    const second = signer.generateKeyPair();
+    expect(first.publicKeyHex).not.toBe(second.publicKeyHex);
+    expect(first.privateKeyHex).not.toBe(second.privateKeyHex);
+  });
+
+  it("امضاشده با کلید اختصاصی یک دستگاه با کلید عمومی دستگاه دیگر تایید نمی‌شود", () => {
+    const deviceA = signer.generateKeyPair();
+    const deviceB = signer.generateKeyPair();
+    const payload = { deviceId: "a", type: "lock_device" };
+    const signature = signer.sign(payload, deviceA.privateKeyHex);
+    expect(signer.verify(payload, signature, deviceB.publicKeyHex)).toBe(false);
+  });
+
   it("کلید خصوصی نامعتبر (نه ۶۴ کاراکتر Hex) باعث خطای فوری در راه‌اندازی می‌شود", async () => {
     const moduleBuilder = Test.createTestingModule({
       providers: [
