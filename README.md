@@ -81,6 +81,12 @@ Scanning) همان QR را که اپ والد نمایش می‌دهد اسکن 
 (Kotlin خالص، بدون org.json/android.*) پیاده و با تست واحد JVM واقعی (`EnrollmentQrTest.kt`)
 تایید شده — جزئیات کامل در `device-agent/README.md`.
 
+## استفاده واقعی (Deploy بک‌اند + نصب APK روی گوشی خانواده)
+
+راهنمای کامل مرحله‌به‌مرحله (سرور، `.env` واقعی، Docker Compose، ساخت APK با آدرس واقعی بک‌اند از
+طریق Workflow دستی `Release Build`، نصب روی گوشی، Enrollment، فعال‌سازی Device Owner) در
+[`DEPLOYMENT.md`](DEPLOYMENT.md).
+
 ## اجرای محلی (روی ماشینی با دسترسی اینترنت کامل)
 
 ```bash

@@ -1,0 +1,83 @@
+version: "3.9"
+
+# AI Family Assistant — Production Deployment (یک VPS، با Docker Compose)
+#
+# استفاده:
+#   1) این فایل + backend/.env (با مقادیر واقعی، طبق backend/.env.example) را روی سرور بگذارید.
+#   2) docker compose -f infra/docker-compose.prod.yml --env-file backend/.env up -d --build
+#   3) یک‌بار Migration را اجرا کنید (قبل یا بعد از up، فرقی نمی‌کند — کانتینر backend تا وقتی
+#      جدول‌ها نباشند خطا می‌دهد و با restart: unless-stopped دوباره تلاش می‌کند):
+#      docker compose -f infra/docker-compose.prod.yml run --rm backend-migrate
+#
+# جزئیات کامل (تهیه سرور، مقداردهی Secret ها، صدور گواهی HTTPS، Build واقعی APK ها) در
+# DEPLOYMENT.md (ریشه مخزن).
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_DATABASE}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - ../backend/.env
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+    ports:
+      - "3000:3000"
+
+  # فقط برای اجرای دستی Migration صدا زده می‌شود (docker compose run --rm backend-migrate)،
+  # بخشی از `up` معمولی نیست — چون Stage builder (با devDependencies/ts-node) را لازم دارد، نه
+  # Image سبک runner که برای اجرای واقعی سرویس استفاده می‌شود.
+  backend-migrate:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+      target: builder
+    profiles: ["tools"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ../backend/.env
+    environment:
+      DB_HOST: postgres
+      REDIS_HOST: redis
+    command: ["npm", "run", "migration:run"]
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,86 @@
+name: Release Build (APK های واقعی برای نصب روی گوشی)
+
+# برخلاف CI های دیگر (که برای هر Push خودکار اجرا می‌شوند و فقط صحت کد را با آدرس محلی
+# 10.0.2.2 تایید می‌کنند)، این Workflow فقط دستی (workflow_dispatch) اجرا می‌شود و آدرس واقعی
+# بک‌اند Deploy‌شده کاربر را در زمان Build به هر سه اپ می‌دهد — خروجی این Workflow همان APK
+# قابل‌نصب روی گوشی واقعی است، نه فقط یک نمونه تستی.
+#
+# نحوه اجرا: تب Actions این مخزن → Release Build (از منوی سمت چپ) → Run workflow → مقدار
+# api_base_url را با آدرس واقعی بک‌اند خودتان پر کنید (مثلاً https://api.example.com/api/v1) →
+# Run workflow. بعد از اتمام، از پایین همان صفحه Run، سه فایل APK (Artifacts) قابل‌دانلودند.
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "آدرس واقعی بک‌اند Deploy‌شده، با /api/v1 در انتها (مثلاً https://api.example.com/api/v1)"
+        required: true
+        type: string
+
+jobs:
+  build-device-agent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: device-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: chmod +x gradlew
+      - name: Assemble debug APK با آدرس واقعی بک‌اند
+        run: ./gradlew assembleDebug --no-daemon -PAPI_BASE_URL="${{ inputs.api_base_url }}/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-agent-release-apk
+          path: device-agent/app/build/outputs/apk/debug/*.apk
+
+  build-mobile-parent:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-parent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.9"
+      - run: flutter pub get
+      - run: flutter create --platforms=android --org com.aifamily .
+      - name: flutter build apk با آدرس واقعی بک‌اند
+        run: flutter build apk --debug --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-parent-release-apk
+          path: mobile-parent/build/app/outputs/flutter-apk/app-debug.apk
+
+  build-mobile-child:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-child
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.9"
+      - run: flutter pub get
+      - run: flutter create --platforms=android --org com.aifamily .
+      - name: flutter build apk با آدرس واقعی بک‌اند
+        run: flutter build apk --debug --dart-define=API_BASE_URL="${{ inputs.api_base_url }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-child-release-apk
+          path: mobile-child/build/app/outputs/flutter-apk/app-debug.apk

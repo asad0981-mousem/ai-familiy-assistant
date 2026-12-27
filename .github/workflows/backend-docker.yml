@@ -1,0 +1,50 @@
+name: Backend Docker Build
+
+# Dockerfile واقعی بک‌اند (هر دو Stage: builder و runner) را در CI می‌سازد — تا مطمئن شویم
+# Image واقعاً Build می‌شود، نه فقط این‌که نوشته شده و امتحان نشده است. همچنین صحت نحوی
+# infra/docker-compose.prod.yml را با `docker compose config` بررسی می‌کند.
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - "infra/docker-compose.prod.yml"
+      - ".github/workflows/backend-docker.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - "infra/docker-compose.prod.yml"
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build builder stage (شامل devDependencies — برای اجرای Migration)
+        run: docker build --target builder -t aifamily-backend:builder ./backend
+
+      - name: Build runner stage (Image نهایی سبک برای اجرای واقعی سرویس)
+        run: docker build --target runner -t aifamily-backend:runner ./backend
+
+      - name: بررسی این‌که Image runner واقعاً با node دیست کامپایل‌شده اجرا می‌شود (بدون نیاز به DB)
+        run: |
+          docker run --rm aifamily-backend:runner node -e "require('./dist/main.js')" 2>&1 | tee /tmp/boot.log || true
+          # انتظار: چون DB/Redis واقعی در دسترس نیست، باید با خطای اتصال (نه خطای Module/Syntax) شکست بخورد.
+          if grep -qiE "cannot find module|syntaxerror|MODULE_NOT_FOUND" /tmp/boot.log; then
+            echo "Image درست Build نشده — خطای واقعی کد/ماژول، نه فقط عدم دسترسی به DB" >&2
+            exit 1
+          fi
+
+      - name: اعتبارسنجی نحوی docker-compose.prod.yml
+        run: |
+          cat > /tmp/dummy.env <<'EOF'
+          DB_USERNAME=aifamily
+          DB_PASSWORD=dummy
+          DB_DATABASE=aifamily
+          JWT_ACCESS_SECRET=dummy_access_secret_at_least_32_characters_long
+          JWT_REFRESH_SECRET=dummy_refresh_secret_at_least_32_characters_long
+          COMMAND_SIGNING_PRIVATE_KEY_HEX=0000000000000000000000000000000000000000000000000000000000000000
+          LOCATION_ENCRYPTION_KEY=MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMA==
+          EOF
+          docker compose -f infra/docker-compose.prod.yml --env-file /tmp/dummy.env config > /dev/null
