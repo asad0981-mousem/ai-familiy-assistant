@@ -1,5 +1,3 @@
-version: "3.9"
-
 # AI Family Assistant — Production Deployment (یک VPS، با Docker Compose)
 #
 # استفاده:

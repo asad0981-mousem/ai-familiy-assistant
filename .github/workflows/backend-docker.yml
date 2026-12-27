@@ -38,13 +38,19 @@ jobs:
 
       - name: اعتبارسنجی نحوی docker-compose.prod.yml
         run: |
+          # docker-compose.prod.yml هم از ${VAR} (--env-file برای خود Compose) و هم از
+          # env_file: ../backend/.env (برای هر سرویس) استفاده می‌کند — پس هر دو فایل باید موجود
+          # باشند، حتی برای یک بررسی صرفاً نحوی (نه واقعاً بالا آوردن سرویس‌ها).
           cat > /tmp/dummy.env <<'EOF'
           DB_USERNAME=aifamily
           DB_PASSWORD=dummy
           DB_DATABASE=aifamily
+          EOF
+          cat > backend/.env <<'EOF'
           JWT_ACCESS_SECRET=dummy_access_secret_at_least_32_characters_long
           JWT_REFRESH_SECRET=dummy_refresh_secret_at_least_32_characters_long
           COMMAND_SIGNING_PRIVATE_KEY_HEX=0000000000000000000000000000000000000000000000000000000000000000
           LOCATION_ENCRYPTION_KEY=MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMA==
           EOF
           docker compose -f infra/docker-compose.prod.yml --env-file /tmp/dummy.env config > /dev/null
+          rm -f backend/.env
